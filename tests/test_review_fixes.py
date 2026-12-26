@@ -62,6 +62,14 @@ class TestMarkdownEscaping(unittest.TestCase):
         self.assertIn("(https://e.com/a%28b%29%7Cc)", row)
 
 
+class TestCellBackslash(unittest.TestCase):
+    def test_backslash_before_pipe_cannot_cancel_escape(self):
+        self.assertEqual(g._cell(r"a\|b"), r"a\\\|b")
+        self.assertEqual(g._cell(r"a\\|b"), r"a\\\\\|b")
+        self.assertEqual(g._cell("a|b"), r"a\|b")
+        self.assertEqual(g._cell(r"a\b"), r"a\b")
+
+
 class TestSortAuthor(unittest.TestCase):
     @patch("gh_pulls_summary.fetch_and_process_pull_requests")
     def test_sort_by_author(self, fp):

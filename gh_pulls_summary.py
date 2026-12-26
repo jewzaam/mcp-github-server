@@ -35,7 +35,9 @@ def _q(part):
 
 def _cell(text):
     """Make text safe inside one Markdown table cell."""
-    return " ".join(str(text).splitlines()).replace("|", "\|")
+    text = " ".join(str(text).splitlines())
+    # Double backslashes before a pipe so they cannot cancel the pipe escape.
+    return re.sub(r"(\\*)\|", lambda m: m.group(1) * 2 + "\\|", text)
 
 
 def _link_url(url):
