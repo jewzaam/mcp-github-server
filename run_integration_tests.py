@@ -47,7 +47,7 @@ def main():
     # Check GitHub token status
     github_token = os.environ.get("GITHUB_TOKEN")
     if github_token:
-        print(f"✓ GitHub token detected (length: {len(github_token)})")
+        print("✓ GitHub token detected")
         print("  Higher rate limits will be available")
     else:
         print("⚠ No GitHub token detected")

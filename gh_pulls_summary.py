@@ -9,6 +9,8 @@ import logging
 import argcomplete
 import subprocess
 import re
+from datetime import datetime, timezone
+from urllib.parse import quote
 from typing import Dict, Any, cast
 
 # Configuration
@@ -24,6 +26,21 @@ HEADERS = {
 
 if GITHUB_TOKEN: # pragma: no cover
     HEADERS["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+
+
+def _q(part):
+    """Percent-encode one URL path component (valid GitHub names are unchanged)."""
+    return quote(str(part), safe="")
+
+
+def _cell(text):
+    """Make text safe inside one Markdown table cell."""
+    return " ".join(str(text).splitlines()).replace("|", "\|")
+
+
+def _link_url(url):
+    """Percent-encode characters that end a Markdown link target or table cell."""
+    return str(url).replace("(", "%28").replace(")", "%29").replace("|", "%7C").replace(" ", "%20")
 
 
 # Custom Exception Classes
@@ -266,7 +283,7 @@ def fetch_pull_requests(owner, repo):
     """
     Fetches all open pull requests for the specified repository.
     """
-    endpoint = f"/repos/{owner}/{repo}/pulls"
+    endpoint = f"/repos/{_q(owner)}/{_q(repo)}/pulls"
     params = {"state": "open"}
     logging.debug(f"Fetching pull requests for {owner}/{repo}")
     return github_api_request(endpoint, params)
@@ -276,7 +293,7 @@ def fetch_single_pull_request(owner, repo, pr_number):
     """
     Fetches a single pull request by its number.
     """
-    endpoint = f"/repos/{owner}/{repo}/pulls/{pr_number}"
+    endpoint = f"/repos/{_q(owner)}/{_q(repo)}/pulls/{pr_number}"
     logging.debug(f"Fetching single pull request #{pr_number} for {owner}/{repo}")
     return github_api_request(endpoint, use_paging=False)
 
@@ -285,7 +302,7 @@ def fetch_issue_events(owner, repo, pr_number):
     """
     Fetches all issue events for a specific pull request.
     """
-    endpoint = f"/repos/{owner}/{repo}/issues/{pr_number}/events"
+    endpoint = f"/repos/{_q(owner)}/{_q(repo)}/issues/{pr_number}/events"
     logging.debug(f"Fetching issue events for PR #{pr_number}")
     return github_api_request(endpoint)
 
@@ -294,7 +311,7 @@ def fetch_reviews(owner, repo, pr_number):
     """
     Fetches all reviews for a specific pull request.
     """
-    endpoint = f"/repos/{owner}/{repo}/pulls/{pr_number}/reviews"
+    endpoint = f"/repos/{_q(owner)}/{_q(repo)}/pulls/{pr_number}/reviews"
     logging.debug(f"Fetching reviews for PR #{pr_number}")
     return github_api_request(endpoint)
 
@@ -304,7 +321,7 @@ def fetch_user_details(username):
     Fetches details for a specific GitHub user.
     Returns None if user is not found (404 error).
     """
-    url = f"{GITHUB_API_BASE}/users/{username}"
+    url = f"{GITHUB_API_BASE}/users/{_q(username)}"
     logging.debug(f"Fetching user details for {username}")
     
     try:
@@ -345,7 +362,7 @@ def fetch_pr_files(owner, repo, pr_number):
     """
     Fetches the list of files changed in a specific pull request.
     """
-    endpoint = f"/repos/{owner}/{repo}/pulls/{pr_number}/files"
+    endpoint = f"/repos/{_q(owner)}/{_q(repo)}/pulls/{pr_number}/files"
     logging.debug(f"Fetching files for PR #{pr_number}")
     files = github_api_request(endpoint, use_paging=True)
     logging.debug(f"Files fetched for PR #{pr_number}: {files}")
@@ -360,7 +377,7 @@ def fetch_pr_diff(owner, repo, pr_number):
     if not pr_number:
         return None
 
-    url = f"{GITHUB_API_BASE}/repos/{owner}/{repo}/pulls/{pr_number}"
+    url = f"{GITHUB_API_BASE}/repos/{_q(owner)}/{_q(repo)}/pulls/{pr_number}"
     headers = HEADERS.copy()
     headers["Accept"] = "application/vnd.github.v3.diff"
     
@@ -435,6 +452,7 @@ def fetch_and_process_pull_requests(owner, repo, draft_filter=None, file_include
                 f"Please provide a valid regular expression pattern."
             )
 
+    author_cache = {}
     for pr in prs:
         pr = cast(Dict[str, Any], pr)  # Type cast to fix linter errors
         logging.info(f"Processing PR #{pr['number']} - {pr['title']}")
@@ -469,7 +487,7 @@ def fetch_and_process_pull_requests(owner, repo, draft_filter=None, file_include
                 continue
 
         pr_title = pr["title"]
-        pr_author = pr["user"]["login"]
+        pr_author = (pr.get("user") or {}).get("login") or "ghost"  # GitHub shows deleted users as "ghost"
         pr_url = pr["html_url"]
 
         # Determine when the PR was last marked as ready for review
@@ -489,7 +507,9 @@ def fetch_and_process_pull_requests(owner, repo, draft_filter=None, file_include
         pr_ready_date = pr_ready_date.split("T")[0]
 
         # Fetch author details
-        author_details = fetch_user_details(pr_author)
+        if pr_author not in author_cache:
+            author_cache[pr_author] = fetch_user_details(pr_author)
+        author_details = author_cache[pr_author]
         if author_details is not None:
             author_details = cast(Dict[str, Any], author_details)  # Type cast to fix linter errors
             pr_author_name = author_details.get("name") or pr_author  # Fallback to username if name is None
@@ -508,7 +528,9 @@ def fetch_and_process_pull_requests(owner, repo, draft_filter=None, file_include
         # Map to most recent review state per user
         user_latest_review = {}
         for review in reviews:
-            user = review["user"]["login"]
+            user = (review.get("user") or {}).get("login")
+            if not user:
+                continue
             submitted_at = review.get("submitted_at")
             state = review["state"]
             # Only consider reviews with a submitted_at timestamp (ignore pending, etc)
@@ -533,8 +555,8 @@ def fetch_and_process_pull_requests(owner, repo, draft_filter=None, file_include
             if diff is not None:
                 for line in diff.splitlines():
                     if line.startswith('+') and not line.startswith('+++'):
-                        matches = url_regex_compiled.findall(line)
-                        for match in matches:
+                        for m in url_regex_compiled.finditer(line):  # finditer: findall returns groups, not the match
+                            match = m.group(0)
                             url_text = match.rstrip("/").split("/")[-1] if "/" in match else match
                             pr_body_urls_dict[url_text] = match  # last occurrence wins if duplicate text
                 # Sort the dict by url_text
@@ -622,10 +644,10 @@ def create_markdown_table_row(pr, url_column):
     """
     Creates a single markdown table row for a pull request.
     """
-    row = f"| {pr['date']} | {pr['title']} #[{pr['number']}]({pr['url']}) | [{pr['author_name']}]({pr['author_url']}) | {pr['changes']} | {pr['approvals']} of {pr['reviews']} |"
+    row = f"| {pr['date']} | {_cell(pr['title'])} #[{pr['number']}]({pr['url']}) | [{_cell(pr['author_name'])}]({pr['author_url']}) | {pr['changes']} | {pr['approvals']} of {pr['reviews']} |"
     if url_column:
         if pr.get("pr_body_urls_dict") and pr["pr_body_urls_dict"]:
-            url_links = " ".join(f"[{text}]({url})" for text, url in pr["pr_body_urls_dict"].items())
+            url_links = " ".join(f"[{_cell(text)}]({_link_url(url)})" for text, url in pr["pr_body_urls_dict"].items())
             row = row + f" {url_links} |"
         else:
             row = row + " |"
@@ -665,6 +687,9 @@ def generate_markdown_output(args):
                     f"Please provide a valid regular expression pattern."
                 )
 
+    # Validate sort column before spending API calls
+    sort_column = validate_sort_column(getattr(args, "sort_column", "date"))
+
     # Fetch and process pull requests
     pull_requests = fetch_and_process_pull_requests(
         args.owner, args.repo, args.draft_filter, file_include, file_exclude, args.pr_number, args.url_from_pr_content
@@ -675,9 +700,6 @@ def generate_markdown_output(args):
 
     # Handle custom column titles
     titles = parse_column_titles(args)
-
-    # Validate sort column
-    sort_column = validate_sort_column(getattr(args, "sort_column", "date"))
 
     # Add down arrow to sorted column
     for col in titles.keys():
@@ -696,7 +718,7 @@ def generate_markdown_output(args):
         key = sort_column
         if key == "urls":
             return ",".join(pr.get("pr_body_urls_dict", {}).keys()) if pr.get("pr_body_urls_dict") else ""
-        return pr.get(key, "")
+        return pr.get("author_name" if key == "author" else key, "")
     
     sorted_prs = sorted(pull_requests, key=sort_key)
     
@@ -712,7 +734,6 @@ def generate_timestamp(current_time=None, generator_name=None, generator_url=Non
     """
     Returns the current timestamp in Markdown syntax, including the generator's name and link if provided.
     """
-    from datetime import datetime, timezone
     if current_time is None:
         current_time = datetime.now(timezone.utc)
     timestamp = current_time.strftime("**Generated at %Y-%m-%d %H:%MZ**")
@@ -730,14 +751,15 @@ def get_authenticated_user_info():
     Returns (name, html_url) or (None, None) if not available.
     """
     try:
-        resp = requests.get("https://api.github.com/user", headers=HEADERS, timeout=5)
+        resp = requests.get(f"{GITHUB_API_BASE}/user", headers=HEADERS, timeout=5)
         if resp.status_code == 200:
             data = resp.json()
             name = data.get("name") or data.get("login")
             html_url = data.get("html_url")
             return name, html_url
-    except Exception:  # pragma: no cover
-        pass
+        logging.warning(f"Could not fetch authenticated user info (status {resp.status_code}).")
+    except Exception as e:  # pragma: no cover
+        logging.warning(f"Could not fetch authenticated user info: {e}")
     return None, None
 
 
@@ -813,7 +835,8 @@ def main():
             sys.exit(1)
 
 
-if __name__ == "__main__":  # pragma: no cover
+def cli():
+    """Console-script entry point: main() plus the top-level error handlers."""
     try:
         main()
     except KeyboardInterrupt:
@@ -845,3 +868,7 @@ if __name__ == "__main__":  # pragma: no cover
         import traceback
         traceback.print_exc()
         sys.exit(1)
+
+
+if __name__ == "__main__":  # pragma: no cover
+    cli()

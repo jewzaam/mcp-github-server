@@ -13,7 +13,7 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        token: ${{ secrets.GITHUB_TOKEN }}
+        persist-credentials: false  # the badge update uses the API, not git
     
     - name: Set up Python
       uses: actions/setup-python@v4
@@ -41,11 +41,14 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
+        # Keep the token out of curl's argv: pass the header as a curl config on a pipe
+        auth_cfg() { printf 'header = "Authorization: token %s"\n' "$GITHUB_TOKEN"; }
+
         # Create badge content
         BADGE_CONTENT='{"schemaVersion": 1, "label": "coverage", "message": "'$COVERAGE'%", "color": "brightgreen"}'
         
         # Get current file SHA if it exists
-        SHA=$(curl -s -H "Authorization: token $GITHUB_TOKEN" \
+        SHA=$(curl -s -K <(auth_cfg) \
           "https://api.github.com/repos/${{ github.repository }}/contents/.github/badges/coverage.json" \
           | python -c "import sys, json; data = json.load(sys.stdin); print(data.get('sha', ''))" 2>/dev/null || echo "")
         
@@ -53,7 +56,7 @@ jobs:
         if [ -n "$SHA" ]; then
           # File exists, update it
           curl -X PUT \
-            -H "Authorization: token $GITHUB_TOKEN" \
+            -K <(auth_cfg) \
             -H "Content-Type: application/json" \
             -d "{
               \"message\": \"Update coverage badge [skip ci]\",
@@ -64,7 +67,7 @@ jobs:
         else
           # File doesn't exist, create it
           curl -X PUT \
-            -H "Authorization: token $GITHUB_TOKEN" \
+            -K <(auth_cfg) \
             -H "Content-Type: application/json" \
             -d "{
               \"message\": \"Create coverage badge [skip ci]\",
