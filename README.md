@@ -186,7 +186,7 @@ python gh_pulls_summary.py [OPTIONS]
 - `--draft-filter`: Filter pull requests based on draft status. Use 'only-drafts' to include only drafts, or 'no-drafts' to exclude drafts.
 - `--file-include`: Regex pattern to include pull requests based on changed file paths. Can be specified multiple times.
 - `--file-exclude`: Regex pattern to exclude pull requests based on changed file paths. Can be specified multiple times.
-- `--url-from-pr-content`: Regex pattern to extract all unique URLs from added lines in the PR diff. If set, adds a column to the output table with the matched URLs.
+- `--url-from-pr-content`: Regex pattern to extract URLs from added lines in the PR diff (one link per final path segment; a later URL with the same final segment replaces an earlier one). The whole match is used, so capture groups in the pattern are fine. If set, adds a column to the output table with the matched URLs.
 - `--output-markdown`: Path to write the generated Markdown output (with timestamp) to a file. If not set, output is printed to stdout only.
 - `--debug`: Enable debug logging and show tracebacks on error.
 - `--column-title`: Override the title for any output column. Format: `COLUMN=TITLE`. Valid COLUMN values: `date`, `title`, `author`, `changes`, `approvals`, `urls`. Can be specified multiple times.
@@ -366,7 +366,7 @@ On macOS, you can use the Keychain to securely store and retrieve the token:
 
 ##### Storing the Token
 ```bash
-security add-generic-password -a "gh-pulls-summary" -s "GitHub Token" -w <your_personal_access_token>
+security add-generic-password -a "gh-pulls-summary" -s "GitHub Token" -w   # -w last: prompts for the token, so it stays out of shell history and ps
 ```
 
 ##### Retrieving and Using the Token
@@ -396,7 +396,7 @@ On Windows, you can use the SecretManagement module in PowerShell to securely st
 
 3. Store the token:
    ```powershell
-   Set-Secret -Name GitHubToken -Secret "<your_personal_access_token>"
+   Set-Secret -Name GitHubToken -Secret (Read-Host -AsSecureString -Prompt "GitHub token")
    ```
 
 ##### Retrieving and Using the Token
@@ -412,7 +412,7 @@ gh-pulls-summary --owner <owner> --repo <repo>
 ##### Updating the Token
 To update the token, re-run the `Set-Secret` command:
 ```powershell
-Set-Secret -Name GitHubToken -Secret "<new_personal_access_token>"
+Set-Secret -Name GitHubToken -Secret (Read-Host -AsSecureString -Prompt "GitHub token")
 ```
 
 ---

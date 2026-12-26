@@ -1,4 +1,3 @@
-# filepath: /home/nmalik/source/gh-pulls-summary/setup.py
 from setuptools import setup, find_packages
 
 setup(
@@ -15,12 +14,12 @@ setup(
     ],
     entry_points={
         "console_scripts": [
-            "gh-pulls-summary=gh_pulls_summary:main",
+            "gh-pulls-summary=gh_pulls_summary:cli",
         ],
     },
     classifiers=[
         "Programming Language :: Python :: 3",
-        "License :: OSI Approved :: GPLv3 License",
+        "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
         "Operating System :: OS Independent",
     ],
     python_requires=">=3.6",
